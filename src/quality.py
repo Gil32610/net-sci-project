@@ -47,6 +47,17 @@ def classify_eulerian(network: nx.MultiDiGraph) -> EulerianStatus:
     return EulerianStatus.ASYMMETRIC
 
 
+def cycle_type(network: nx.MultiDiGraph) -> str:
+    """'acyclic' (no directed cycle: for an open Eulerian trail, a simple path, the balance never
+    returns to a value it already had), 'self_loops_only' (the only cycles are zero-value
+    transactions, which leave the balance unchanged) or 'cycles' (a balance is revisited)."""
+    if nx.is_directed_acyclic_graph(network):
+        return "acyclic"
+    without_loops = nx.MultiDiGraph(network)
+    without_loops.remove_edges_from(list(nx.selfloop_edges(without_loops, keys=True)))
+    return "self_loops_only" if nx.is_directed_acyclic_graph(without_loops) else "cycles"
+
+
 def account_is_consistent(daily_consistent: pd.Series) -> bool:
     """An account is consistent only if every one of its dates is consistent."""
     return bool(daily_consistent.all())

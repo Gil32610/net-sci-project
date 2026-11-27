@@ -13,6 +13,12 @@ Definitions
   d, avg_d      diameter and average shortest path length of the LARGEST connected
                 component; NaN when that component has fewer than 2 nodes
   lcc_fraction  fraction of the nodes that belong to the largest component
+
+Structural metrics (degree heterogeneity, used by the association analysis)
+  max_degree      largest node degree (hubs)
+  degree_std      standard deviation of the node degrees
+  n_leaves        nodes of degree 1 (path ends and branch tips)
+  n_branch_nodes  nodes of degree >= 3 (branching points)
 """
 from __future__ import annotations
 
@@ -21,12 +27,14 @@ import pathlib
 from itertools import groupby
 
 import networkx as nx
+import numpy as np
 import pandas as pd
 
 from src.graphs import GRAPHS_DIR, iter_graph_files, merge_account_graph, read_network, to_simple_undirected
 from src.quality import account_is_consistent, classify_eulerian, is_pseudosymmetric
 
 METRIC_COLUMNS = ["N", "E", "d", "avg_d", "density", "components", "avg_degree", "lcc_fraction"]
+STRUCTURE_COLUMNS = ["max_degree", "degree_std", "n_leaves", "n_branch_nodes"]
 
 
 def _distances(component: nx.Graph) -> tuple[float, float]:
@@ -49,10 +57,13 @@ def graph_metrics(graph: nx.Graph) -> dict:
     components = list(nx.connected_components(graph))
     largest = max(components, key=len)
     d, avg_d = _distances(graph.subgraph(largest))
+    degrees = np.fromiter((deg for _, deg in graph.degree()), dtype=float, count=n)
     return {
         "N": n, "E": e, "d": d, "avg_d": avg_d,
         "density": nx.density(graph), "components": len(components),
         "avg_degree": 2 * e / n, "lcc_fraction": len(largest) / n,
+        "max_degree": int(degrees.max()), "degree_std": float(degrees.std()),
+        "n_leaves": int((degrees == 1).sum()), "n_branch_nodes": int((degrees >= 3).sum()),
     }
 
 
@@ -102,5 +113,15 @@ def split_branches(daily: pd.DataFrame, accounts: pd.DataFrame) -> dict[str, pd.
 
 def summarize(branches: dict[str, pd.DataFrame]) -> pd.DataFrame:
     """Count / mean / median / std / min / max of every metric per branch."""
-    parts = {name: df[METRIC_COLUMNS].describe().T for name, df in branches.items() if len(df)}
+    columns = METRIC_COLUMNS + STRUCTURE_COLUMNS
+    parts = {name: df[[c for c in columns if c in df.columns]].describe().T for name, df in branches.items() if len(df)}
     return pd.concat(parts, names=["branch", "metric"])
+
+
+def summarize_by_dataset(daily: pd.DataFrame, accounts: pd.DataFrame) -> pd.DataFrame:
+    """Same summary, computed separately for every dataset (index: dataset, branch, metric)."""
+    parts = {
+        dataset: summarize(split_branches(daily[daily["dataset"] == dataset], accounts[accounts["dataset"] == dataset]))
+        for dataset in sorted(daily["dataset"].unique())
+    }
+    return pd.concat(parts, names=["dataset"])

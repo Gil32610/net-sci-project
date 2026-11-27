@@ -16,7 +16,7 @@ from scipy.stats import ks_2samp
 
 from src.graphs import GRAPHS_DIR, iter_graph_files, read_network
 from src.metrics import METRIC_COLUMNS
-from src.quality import classify_eulerian
+from src.quality import EulerianStatus, classify_eulerian, cycle_type
 
 GROUPS = ("Closed", "Open", "Not_Eulerian")
 VALUE_COLUMNS = ["dataset", "account", "date", "status", "kind", "value"]
@@ -35,6 +35,19 @@ def collect_values(root: pathlib.Path = GRAPHS_DIR, datasets=None) -> pd.DataFra
         rows.extend((*base, "balance", float(node) / 100.0) for node in network.nodes)
         rows.extend((*base, "value", float(v) / 100.0) for _, _, v in network.edges(data="tx_value"))
     return pd.DataFrame(rows, columns=VALUE_COLUMNS)
+
+
+def open_trail_cycles(root: pathlib.Path = GRAPHS_DIR, datasets=None) -> pd.DataFrame:
+    """One row per daily graph with an open Eulerian trail and its cycle type (see quality.cycle_type)."""
+    rows = []
+    for gf in iter_graph_files(root, datasets):
+        network = read_network(gf.path)
+        if classify_eulerian(network) is not EulerianStatus.OPEN:
+            continue
+        rows.append({"dataset": gf.dataset, "account": gf.account, "date": gf.date,
+                     "n_nodes": network.number_of_nodes(), "n_transactions": network.number_of_edges(),
+                     "cycle_type": cycle_type(network)})
+    return pd.DataFrame(rows, columns=["dataset", "account", "date", "n_nodes", "n_transactions", "cycle_type"])
 
 
 def ks_values(values: pd.DataFrame) -> pd.DataFrame:
